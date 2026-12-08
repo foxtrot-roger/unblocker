@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Unblock — Recursive Task & Blocker Tree</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            surface: '#FAFAFA',
+            card: '#FFFFFF',
+          },
+          keyframes: {
+            unblockPulse: {
+              '0%': { transform: 'scale(0.99)', boxShadow: '0 0 0 0 rgba(16, 185, 129, 0.45)' },
+              '50%': { transform: 'scale(1.005)', boxShadow: '0 0 0 6px rgba(16, 185, 129, 0)' },
+              '100%': { transform: 'scale(1)', boxShadow: '0 0 0 0 rgba(16, 185, 129, 0)' },
+            },
+            fadeSlideIn: {
+              '0%': { opacity: '0', transform: 'translateY(-4px)' },
+              '100%': { opacity: '1', transform: 'translateY(0)' },
+            }
+          },
+          animation: {
+            'unblock-pulse': 'unblockPulse 0.75s cubic-bezier(0.16, 1, 0.3, 1)',
+            'fade-in': 'fadeSlideIn 0.2s ease-out',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #F8FAFC;
+      color: #0F172A;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94A3B8;
+    }
+
+    /* Tree branch connector lines */
+    .tree-children-container {
+      position: relative;
+    }
+    .tree-children-container::before {
+      content: '';
+      position: absolute;
+      left: 19px;
+      top: 0;
+      bottom: 16px;
+      width: 1.5px;
+      background-color: #E2E8F0;
+      border-radius: 1px;
+    }
+    .tree-node-wrapper {
+      position: relative;
+    }
+    .tree-node-wrapper::before {
+      content: '';
+      position: absolute;
+      left: -17px;
+      top: 22px;
+      width: 14px;
+      height: 1.5px;
+      background-color: #E2E8F0;
+    }
+
+    /* Smooth checkbox transition */
+    .check-btn svg {
+      transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .check-btn:active svg {
+      transform: scale(0.85);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Navigation / Header Bar -->
+  <header class="sticky top-0 z-30 bg-white/85 backdrop-blur-md border-b border-slate-200/80">
+    <div class="max-w-4xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <!-- Brand Identity -->
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-slate-900 text-white flex items-center justify-center shadow-sm">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="18" cy="5" r="3"></circle>
+            <circle cx="6" cy="12" r="3"></circle>
+            <circle cx="18" cy="19" r="3"></circle>
+            <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+            <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base font-semibold tracking-tight text-slate-900">Unblock</h1>
+            <span class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200/70">Dependency Tree</span>
+          </div>
+          <p class="text-xs text-slate-500 hidden sm:block">Trace blockers down to what you can actually do right now.</p>
+        </div>
+      </div>
+
+      <!-- View Switcher & Utility Actions -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <!-- Segmented Control: All Tree vs Actionable Now -->
+        <div class="inline-flex p-1 rounded-xl bg-slate-100 border border-slate-200/80" role="tablist">
+          <button
+            id="tab-tree"
+            onclick="setViewMode('tree')"
+            class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 bg-white text-slate-900 shadow-sm"
+          >
+            <svg class="w-3.5 h-3.5 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12h-8"/><path d="M21 6H8"/><path d="M21 18h-8"/><path d="M3 6v4c0 1.1.9 2 2 2h3"/><path d="M3 10v6c0 1.1.9 2 2 2h3"/>
+            </svg>
+            <span>All Tree</span>
+          </button>
+          <button
+            id="tab-actionable"
+            onclick="setViewMode('actionable')"
+            class="px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 text-slate-600 hover:text-slate-900"
+          >
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            <span>Actionable Now</span>
+            <span id="actionable-badge" class="ml-0.5 px-1.5 py-0.2 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">0</span>
+          </button>
+        </div>
+
+        <!-- More / Reset Menu -->
+        <div class="relative">
+          <button
+            id="menu-toggle-btn"
+            onclick="toggleMenu(event)"
+            title="Workspace actions"
+            class="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 border border-transparent hover:border-slate-200 transition-colors"
+          >
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>
+            </svg>
+          </button>
+          <div
+            id="dropdown-menu"
+            class="hidden absolute right-0 mt-2 w-48 rounded-xl bg-white shadow-lg border border-slate-200/90 py-1.5 z-40 animate-fade-in"
+          >
+            <button onclick="expandAllNodes()" class="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              Expand all branches
+            </button>
+            <button onclick="collapseAllNodes()" class="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+              Collapse all branches
+            </button>
+            <div class="my-1 border-t border-slate-100"></div>
+            <button onclick="resetToDemo()" class="w-full text-left px-3.5 py-2 text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+              Reset demo data
+            </button>
+            <button onclick="clearAllTasks()" class="w-full text-left px-3.5 py-2 text-xs text-rose-600 hover:bg-rose-50 flex items-center gap-2">
+              <svg class="w-3.5 h-3.5 text-rose-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              Clear all / Start fresh
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+
+    <!-- Stats & Quick Legend Strip -->
+    <div class="flex flex-wrap items-center justify-between gap-3 mb-5">
+      <div class="flex flex-wrap items-center gap-2 text-xs">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200/70 font-medium">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          <span id="stat-ready">0</span> Ready now
+        </span>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 text-amber-700 border border-amber-200/70 font-medium">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          <span id="stat-blocked">0</span> Blocked
+        </span>
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-slate-600 border border-slate-200/70 font-medium">
+          <span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span>
+          <span id="stat-done">0</span> Done
+        </span>
+      </div>
+
+      <p id="mode-helper-text" class="text-xs text-slate-500">
+        Hover or tap any item to add a <span class="font-medium text-slate-700">+ Blocker</span> beneath it.
+      </p>
+    </div>
+
+    <!-- Top Input Bar: Add New Top-Level Thing to Do -->
+    <form id="new-root-form" onsubmit="handleAddRootTask(event)" class="mb-6">
+      <div class="group relative flex items-center bg-white rounded-2xl border border-slate-200/90 shadow-sm focus-within:border-slate-400 focus-within:ring-4 focus-within:ring-slate-900/5 transition-all">
+        <div class="pl-4 pr-2 text-slate-400">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </div>
+        <input
+          id="new-root-input"
+          type="text"
+          placeholder="Add a new thing to do... (e.g., Ship v1.0 release)"
+          class="w-full py-3.5 px-2 text-sm text-slate-900 placeholder-slate-400 bg-transparent focus:outline-none"
+          autocomplete="off"
+        />
+        <div class="pr-2.5">
+          <button
+            type="submit"
+            class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white text-xs font-medium shadow-sm transition-all whitespace-nowrap"
+          >
+            Add Task
+          </button>
+        </div>
+      </div>
+    </form>
+
+    <!-- Main Content Container (Renders either Tree View or Actionable Now View) -->
+    <div id="app-content" class="space-y-4"></div>
+
+  </main>
+
+  <!-- Subtle Toast Notification Container (Replaces alert/confirm) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <script>
+    /**
+     * DATA MODEL & PERSISTENCE
+     * Each node structure:
+     * {
+     *   id: string,
+     *   title: string,
+     *   done: boolean,
+     *   collapsed: boolean,
+     *   children: Node[] // Blockers that must be completed before this node is unblocked
+     * }
+     */
+    const STORAGE_KEY = 'unblock_tree_data_v1';
+    const VIEW_KEY = 'unblock_view_mode_v1';
+
+    let tasks = [];
+    let viewMode = 'tree'; // 'tree' | 'actionable'
+    let activeBlockerInputId = null; // ID of node currently showing "+ Add blocker" input
+    let editingNodeId = null; // ID of node currently being inline-edited
+    let recentlyUnblockedIds = new Set(); // Tracks nodes that just transitioned from Blocked -> Ready
+
+    // Realistic starter data demonstrating recursive blockers
+    function getStarterData() {
+      return [
+        {
+          id: 't-1',
+          title: 'Launch personal portfolio website',
+          done: false,
+          collapsed: false,
+          children: [
+            {
+              id: 't-1-1',
+              title: 'Connect custom domain & SSL certificate',
+              done: false,
+              collapsed: false,
+              children: [
+                {
+                  id: 't-1-1-1',
+                  title: 'Update expired credit card on domain registrar',
+                  done: false,
+                  collapsed: false,
+                  children: []
+                },
+                {
+                  id: 't-1-1-2',
+                  title: 'Copy DNS A-records from hosting dashboard',
+                  done: true,
+                  collapsed: false,
+                  children: []
+                }
+              ]
+            },
+            {
+              id: 't-1-2',
+              title: 'Publish 2 product design case studies',
+              done: false,
+              collapsed: false,
+              children: [
+                {
+                  id: 't-1-2-1',
+                  title: 'Export high-res Figma mockups without UI clutter',
+                  done: false,
+                  collapsed: false,
+                  children: []
+                },
+                {
+                  id: 't-1-2-2',
+                  title: 'Ask former PM for permission to share metrics',
+                  done: false,
+                  collapsed: false,
+                  children: [
+                    {
+                      id: 't-1-2-2-1',
+                      title: 'Find Sarah’s updated email address on LinkedIn',
+                      done: false,
+                      collapsed: false,
+                      children: []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          id: 't-2',
+          title: 'Book summer trip to Kyoto',
+          done: false,
+          collapsed: false,
+          children: [
+            {
+              id: 't-2-1',
+              title: 'Confirm PTO dates with team lead',
+              done: false,
+              collapsed: false,
+              children: []
+            },
+            {
+              id: 't-2-2',
+              title: 'Renew passport (expires in 4 months)',
+              done: false,
+              collapsed: false,
+              children: [
+                {
+                  id: 't-2-2-1',
+                  title: 'Get 2x2 passport photos taken at pharmacy',
+                  done: false,
+                  collapsed: false,
+                  children: []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          id: 't-3',
+          title: 'Clean mechanical keyboard switches',
+          done: false,
+          collapsed: false,
+          children: []
+        }
+      ];
+    }
+
+    function generateId() {
+      return 'node-' + Date.now().toString(36) + '-' + Math.random().toString(36).substring(2, 7);
+    }
+
+    function loadState() {
+      try {
+        const saved = localStorage.getItem(STORAGE_KEY);
+        if (saved !== null) {
+          tasks = JSON.parse(saved);
+        } else {
+          tasks = getStarterData();
+          saveState();
+        }
+        const savedView = localStorage.getItem(VIEW_KEY);
+        if (savedView === 'tree' || savedView === 'actionable') {
+          viewMode = savedView;
+        }
+      } catch (e) {
+        console.error('Failed to load from localStorage:', e);
+        tasks = getStarterData();
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+        localStorage.setItem(VIEW_KEY, viewMode);
+      } catch (e) {
+        console.error('Failed to save to localStorage:', e);
+      }
+    }
+
+    /**
+     * RECURSIVE TREE HELPERS & STATUS COMPUTATION
+     */
+
+    // Returns 'done' | 'blocked' | 'ready'
+    function getNodeStatus(node) {
+      if (node.done) return 'done';
+      if (!node.children || node.children.length === 0) return 'ready';
+      const hasIncompleteBlocker = node.children.some(child => !child.done);
+      return hasIncompleteBlocker ? 'blocked' : 'ready';
+    }
+
+    // Count incomplete direct & indirect blockers for helpful context
+    function countIncompleteBlockers(node) {
+      if (!node.children || node.children.length === 0) return 0;
+      let count = 0;
+      for (const child of node.children) {
+        if (!child.done) {
+          count += 1 + countIncompleteBlockers(child);
+        }
+      }
+      return count;
+    }
+
+    // Gather global statistics across all nodes
+    function computeStats(nodes) {
+      let ready = 0;
+      let blocked = 0;
+      let done = 0;
+
+      function traverse(list) {
+        for (const n of list) {
+          const status = getNodeStatus(n);
+          if (status === 'done') done++;
+          else if (status === 'blocked') blocked++;
+          else ready++;
+          if (n.children && n.children.length > 0) {
+            traverse(n.children);
+          }
+        }
+      }
+      traverse(nodes);
+      return { ready, blocked, done };
+    }
+
+    // Collect all currently "Ready" items along with their ancestor breadcrumb chain
+    function collectActionableItems(nodes, ancestors = []) {
+      let results = [];
+      for (const node of nodes) {
+        const status = getNodeStatus(node);
+        if (status === 'ready') {
+          results.push({
+            node,
+            ancestors: [...ancestors]
+          });
+        }
+        if (node.children && node.children.length > 0 && !node.done) {
+          results = results.concat(
+            collectActionableItems(node.children, [...ancestors, node])
+          );
+        }
+      }
+      return results;
+    }
+
+    // Find a node and its parent array recursively
+    function findNodeAndParent(id, list = tasks, parentNode = null) {
+      for (let i = 0; i < list.length; i++) {
+        if (list[i].id === id) {
+          return { node: list[i], parentList: list, index: i, parentNode };
+        }
+        if (list[i].children && list[i].children.length > 0) {
+          const found = findNodeAndParent(id, list[i].children, list[i]);
+          if (found) return found;
+        }
+      }
+      return null;
+    }
+
+    // Snapshot statuses of all nodes before a mutation so we can detect newly unblocked parents
+    function snapshotStatuses(list = tasks, map = new Map()) {
+      for (const n of list) {
+        map.set(n.id, getNodeStatus(n));
+        if (n.children) snapshotStatuses(n.children, map);
+      }
+      return map;
+    }
+
+    function detectNewlyUnblocked(beforeMap) {
+      const newlyUnblocked = [];
+      function scan(list) {
+        for (const n of list) {
+          const prev = beforeMap.get(n.id);
+          const curr = getNodeStatus(n);
+          if (prev === 'blocked' && curr === 'ready') {
+            newlyUnblocked.push(n);
+            recentlyUnblockedIds.add(n.id);
+            setTimeout(() => {
+              recentlyUnblockedIds.delete(n.id);
+            }, 1200);
+          }
+          if (n.children) scan(n.children);
+        }
+      }
+      scan(tasks);
+      return newlyUnblocked;
+    }
+
+    /**
+     * USER ACTIONS
+     */
+    function handleAddRootTask(e) {
+      e.preventDefault();
+      const input = document.getElementById('new-root-input');
+      const title = input.value.trim();
+      if (!title) return;
+
+      tasks.unshift({
+        id: generateId(),
+        title,
+        done: false,
+        collapsed: false,
+        children: []
+      });
+
+      input.value = '';
+      saveState();
+      render();
+      showToast('Added new task');
+    }
+
+    function toggleNodeDone(id) {
+      const found = findNodeAndParent(id);
+      if (!found) return;
+
+      const beforeStatuses = snapshotStatuses();
+      found.node.done = !found.node.done;
+
+      const unblockedList = detectNewlyUnblocked(beforeStatuses);
+      saveState();
+      render();
+
+      if (found.node.done && unblockedList.length > 0) {
+        const topUnblocked = unblockedList[0];
+        showToast(`Unblocked: "${truncate(topUnblocked.title, 34)}"`, 'emerald');
+      }
+    }
+
+    function openAddBlocker(id) {
+      const found = findNodeAndParent(id);
+      if (!found) return;
+      found.node.collapsed = false;
+      activeBlockerInputId = id;
+      editingNodeId = null;
+      render();
+
+      requestAnimationFrame(() => {
+        const input = document.getElementById(`blocker-input-${id}`);
+        if (input) input.focus();
+      });
+    }
+
+    function closeAddBlocker() {
+      activeBlockerInputId = null;
+      render();
+    }
+
+    function submitAddBlocker(e, parentId) {
+      e.preventDefault();
+      const input = document.getElementById(`blocker-input-${parentId}`);
+      if (!input) return;
+      const title = input.value.trim();
+      if (!title) {
+        closeAddBlocker();
+        return;
+      }
+
+      const found = findNodeAndParent(parentId);
+      if (!found) return;
+
+      // If parent was marked done, adding a new incomplete blocker naturally re-opens it
+      if (found.node.done) {
+        found.node.done = false;
+      }
+
+      found.node.collapsed = false;
+      found.node.children.push({
+        id: generateId(),
+        title,
+        done: false,
+        collapsed: false,
+        children: []
+      });
+
+      // Keep the input open for rapid multi-blocker entry, just clear value
+      saveState();
+      render();
+
+      requestAnimationFrame(() => {
+        const nextInput = document.getElementById(`blocker-input-${parentId}`);
+        if (nextInput) nextInput.focus();
+      });
+    }
+
+    function toggleCollapse(id) {
+      const found = findNodeAndParent(id);
+      if (!found) return;
+      found.node.collapsed = !found.node.collapsed;
+      saveState();
+      render();
+    }
+
+    function startEditNode(id) {
+      editingNodeId = id;
+      activeBlockerInputId = null;
+      render();
+      requestAnimationFrame(() => {
+        const input = document.getElementById(`edit-input-${id}`);
+        if (input) {
+          input.focus();
+          input.select();
+        }
+      });
+    }
+
+    function saveEditNode(id) {
+      const input = document.getElementById(`edit-input-${id}`);
+      if (!input) {
+        editingNodeId = null;
+        render();
+        return;
+      }
+      const newTitle = input.value.trim();
+      const found = findNodeAndParent(id);
+      if (found && newTitle) {
+        found.node.title = newTitle;
+      }
+      editingNodeId = null;
+      saveState();
+      render();
+    }
+
+    function handleEditKeydown(e, id) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        saveEditNode(id);
+      } else if (e.key === 'Escape') {
+        editingNodeId = null;
+        render();
+      }
+    }
+
+    function deleteNode(id) {
+      const found = findNodeAndParent(id);
+      if (!found) return;
+
+      const beforeStatuses = snapshotStatuses();
+      found.parentList.splice(found.index, 1);
+      const unblockedList = detectNewlyUnblocked(beforeStatuses);
+
+      if (activeBlockerInputId === id) activeBlockerInputId = null;
+      if (editingNodeId === id) editingNodeId = null;
+
+      saveState();
+      render();
+
+      if (unblockedList.length > 0) {
+        showToast(`Unblocked: "${truncate(unblockedList[0].title, 34)}"`, 'emerald');
+      } else {
+        showToast('Item removed');
+      }
+    }
+
+    function setViewMode(mode) {
+      viewMode = mode;
+      saveState();
+      render();
+    }
+
+    function expandAllNodes() {
+      function walk(list) {
+        for (const n of list) {
+          n.collapsed = false;
+          if (n.children) walk(n.children);
+        }
+      }
+      walk(tasks);
+      closeMenu();
+      saveState();
+      render();
+    }
+
+    function collapseAllNodes() {
+      function walk(list) {
+        for (const n of list) {
+          if (n.children && n.children.length > 0) n.collapsed = true;
+          if (n.children) walk(n.children);
+        }
+      }
+      walk(tasks);
+      closeMenu();
+      saveState();
+      render();
+    }
+
+    function resetToDemo() {
+      tasks = getStarterData();
+      activeBlockerInputId = null;
+      editingNodeId = null;
+      closeMenu();
+      saveState();
+      render();
+      showToast('Demo workspace restored');
+    }
+
+    function clearAllTasks() {
+      tasks = [];
+      activeBlockerInputId = null;
+      editingNodeId = null;
+      closeMenu();
+      saveState();
+      render();
+      showToast('Workspace cleared — ready for your tasks');
+      requestAnimationFrame(() => {
+        const input = document.getElementById('new-root-input');
+        if (input) input.focus();
+      });
+    }
+
+    /**
+     * DROPDOWN & TOAST UI HELPERS
+     */
+    function toggleMenu(e) {
+      e.stopPropagation();
+      const menu = document.getElementById('dropdown-menu');
+      menu.classList.toggle('hidden');
+    }
+
+    function closeMenu() {
+      const menu = document.getElementById('dropdown-menu');
+      if (menu) menu.classList.add('hidden');
+    }
+
+    document.addEventListener('click', (e) => {
+      const menu = document.getElementById('dropdown-menu');
+      const btn = document.getElementById('menu-toggle-btn');
+      if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target) && !btn.contains(e.target)) {
+        menu.classList.add('hidden');
+      }
+    });
+
+    function showToast(message, variant = 'default') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      const isEmerald = variant === 'emerald';
+
+      toast.className = `pointer-events-auto flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-medium shadow-lg border animate-fade-in ${
+        isEmerald
+          ? 'bg-emerald-950 text-emerald-50 border-emerald-800'
+          : 'bg-slate-900 text-white border-slate-800'
+      }`;
+
+      toast.innerHTML = `
+        <span class="w-2 h-2 rounded-full ${isEmerald ? 'bg-emerald-400' : 'bg-slate-400'}"></span>
+        <span>${escapeHtml(message)}</span>
+      `;
+
+      container.appendChild(toast);
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(4px)';
+        toast.style.transition = 'all 0.2s ease';
+        setTimeout(() => toast.remove(), 220);
+      }, 2600);
+    }
+
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    function truncate(str, max) {
+      return str.length > max ? str.slice(0, max - 1) + '…' : str;
+    }
+
+    /**
+     * RENDERING PIPELINE
+     */
+    function render() {
+      const stats = computeStats(tasks);
+      document.getElementById('stat-ready').textContent = stats.ready;
+      document.getElementById('stat-blocked').textContent = stats.blocked;
+      document.getElementById('stat-done').textContent = stats.done;
+      document.getElementById('actionable-badge').textContent = stats.ready;
+
+      // Update tab button styles
+      const tabTree = document.getElementById('tab-tree');
+      const tabActionable = document.getElementById('tab-actionable');
+      const helperText = document.getElementById('mode-helper-text');
+
+      if (viewMode === 'tree') {
+        tabTree.className = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 bg-white text-slate-900 shadow-sm';
+        tabActionable.className = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 text-slate-600 hover:text-slate-900';
+        helperText.innerHTML = 'Hover or tap any item to add a <span class="font-medium text-slate-700">+ Blocker</span> beneath it.';
+      } else {
+        tabActionable.className = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 bg-white text-slate-900 shadow-sm';
+        tabTree.className = 'px-3 py-1.5 rounded-lg text-xs font-medium transition-all flex items-center gap-1.5 text-slate-600 hover:text-slate-900';
+        helperText.innerHTML = 'Showing only <span class="font-medium text-emerald-700">unblocked actions</span> you can tackle right now.';
+      }
+
+      const container = document.getElementById('app-content');
+
+      if (tasks.length === 0) {
+        container.innerHTML = renderEmptyState();
+        return;
+      }
+
+      if (viewMode === 'actionable') {
+        container.innerHTML = renderActionableView();
+      } else {
+        container.innerHTML = tasks.map(rootNode => renderTreeCard(rootNode)).join('');
+      }
+    }
+
+    function renderEmptyState() {
+      return `
+        <div class="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-3">
+            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+          </div>
+          <h3 class="text-sm font-semibold text-slate-900 mb-1">No tasks in your tree yet</h3>
+          <p class="text-xs text-slate-500 max-w-sm mx-auto mb-5">
+            Add a goal or task above, then attach blockers underneath it until you uncover the very next concrete step.
+          </p>
+          <button
+            onclick="resetToDemo()"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-slate-100 hover:bg-slate-200/80 text-slate-700 transition-colors"
+          >
+            Load example task tree
+          </button>
+        </div>
+      `;
+    }
+
+    /**
+     * TREE VIEW RENDERING
+     */
+    function renderTreeCard(rootNode) {
+      return `
+        <div class="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden transition-all">
+          <div class="p-2 sm:p-3">
+            ${renderNodeRow(rootNode, 0)}
+          </div>
+        </div>
+      `;
+    }
+
+    function renderNodeRow(node, depth) {
+      const status = getNodeStatus(node);
+      const hasChildren = node.children && node.children.length > 0;
+      const incompleteCount = countIncompleteBlockers(node);
+      const isJustUnblocked = recentlyUnblockedIds.has(node.id);
+      const isEditing = editingNodeId === node.id;
+      const isAddingBlocker = activeBlockerInputId === node.id;
+
+      // Visual styling per status
+      let rowBgClass = 'hover:bg-slate-50/90 border-transparent';
+      if (isJustUnblocked) {
+        rowBgClass = 'bg-emerald-50/60 border-emerald-300 animate-unblock-pulse';
+      } else if (status === 'ready') {
+        rowBgClass = 'bg-emerald-50/30 hover:bg-emerald-50/60 border-emerald-200/60';
+      } else if (status === 'blocked') {
+        rowBgClass = 'hover:bg-slate-50/90 border-transparent';
+      } else if (status === 'done') {
+        rowBgClass = 'opacity-65 hover:opacity-90 border-transparent';
+      }
+
+      // Status Pill Badge
+      let statusBadge = '';
+      if (status === 'ready') {
+        statusBadge = `
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100/90 text-emerald-800 border border-emerald-200/80 shrink-0">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+            Ready
+          </span>
+        `;
+      } else if (status === 'blocked') {
+        statusBadge = `
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200/80 shrink-0" title="${incompleteCount} incomplete blocker${incompleteCount === 1 ? '' : 's'}">
+            <svg class="w-3 h-3 text-amber-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            Blocked (${incompleteCount})
+          </span>
+        `;
+      } else {
+        statusBadge = `
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500 shrink-0">
+            Done
+          </span>
+        `;
+      }
+
+      // Depth indicator pill for nested blockers (depth >= 1)
+      const depthLabel = depth > 0
+        ? `<span class="text-[10px] font-mono uppercase tracking-wider text-slate-400 bg-slate-100 px-1.5 py-0.5 rounded shrink-0">L${depth}</span>`
+        : '';
+
+      // Collapse / Expand caret
+      const caretHtml = hasChildren
+        ? `
+          <button
+            onclick="toggleCollapse('${node.id}')"
+            title="${node.collapsed ? 'Expand blockers' : 'Collapse blockers'}"
+            class="w-6 h-6 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors shrink-0"
+          >
+            <svg class="w-3.5 h-3.5 transition-transform duration-150 ${node.collapsed ? '-rotate-90' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+        `
+        : `<span class="w-6 h-6 shrink-0 flex items-center justify-center">
+            ${depth > 0 ? '<span class="w-1.5 h-1.5 rounded-full bg-slate-300"></span>' : ''}
+          </span>`;
+
+      // Checkbox button
+      const checkboxHtml = node.done
+        ? `
+          <button
+            onclick="toggleNodeDone('${node.id}')"
+            title="Mark as incomplete"
+            class="check-btn w-5 h-5 rounded-md bg-slate-800 text-white flex items-center justify-center shadow-xs shrink-0"
+          >
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          </button>
+        `
+        : status === 'ready'
+        ? `
+          <button
+            onclick="toggleNodeDone('${node.id}')"
+            title="Complete action"
+            class="check-btn w-5 h-5 rounded-md border-2 border-emerald-500 bg-white hover:bg-emerald-50 flex items-center justify-center shrink-0 transition-colors"
+          ></button>
+        `
+        : `
+          <button
+            onclick="toggleNodeDone('${node.id}')"
+            title="Blocked by sub-tasks (click to force complete)"
+            class="check-btn w-5 h-5 rounded-md border-2 border-amber-300 bg-amber-50/40 hover:border-amber-400 flex items-center justify-center shrink-0 transition-colors"
+          ></button>
+        `;
+
+      // Title or inline edit input
+      const titleHtml = isEditing
+        ? `
+          <input
+            id="edit-input-${node.id}"
+            type="text"
+            value="${escapeHtml(node.title)}"
+            onkeydown="handleEditKeydown(event, '${node.id}')"
+            onblur="saveEditNode('${node.id}')"
+            class="flex-1 min-w-0 text-sm font-medium text-slate-900 bg-white px-2 py-1 rounded-lg border border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+          />
+        `
+        : `
+          <span
+            ondblclick="startEditNode('${node.id}')"
+            class="text-sm leading-snug break-words cursor-text ${
+              node.done
+                ? 'line-through text-slate-400'
+                : depth === 0
+                ? 'font-semibold text-slate-900'
+                : 'font-medium text-slate-800'
+            }"
+          >${escapeHtml(node.title)}</span>
+        `;
+
+      // Inline "+ Add blocker" input row when active on this node
+      const inlineBlockerForm = isAddingBlocker
+        ? `
+          <div class="pl-9 sm:pl-11 pr-2 py-1.5 animate-fade-in">
+            <form onsubmit="submitAddBlocker(event, '${node.id}')" class="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 shadow-xs">
+              <svg class="w-3.5 h-3.5 text-amber-600 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 5v14M5 12h14"/></svg>
+              <input
+                id="blocker-input-${node.id}"
+                type="text"
+                placeholder="What's blocking '${escapeHtml(truncate(node.title, 28))}'? (Enter to add)"
+                onkeydown="if(event.key === 'Escape'){ closeAddBlocker(); }"
+                class="flex-1 min-w-0 text-xs bg-transparent text-slate-900 placeholder-slate-400 focus:outline-none"
+                autocomplete="off"
+              />
+              <button type="submit" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-medium hover:bg-slate-800">
+                Add
+              </button>
+              <button type="button" onclick="closeAddBlocker()" class="px-2 py-1 rounded-lg text-slate-500 hover:text-slate-800 text-[11px]">
+                Done
+              </button>
+            </form>
+          </div>
+        `
+        : '';
+
+      // Children recursion
+      let childrenHtml = '';
+      if (hasChildren && !node.collapsed) {
+        childrenHtml = `
+          <div class="tree-children-container pl-7 sm:pl-9 mt-1 space-y-1">
+            ${node.children.map(child => `
+              <div class="tree-node-wrapper">
+                ${renderNodeRow(child, depth + 1)}
+              </div>
+            `).join('')}
+          </div>
+        `;
+      } else if (hasChildren && node.collapsed) {
+        childrenHtml = `
+          <div class="pl-11 py-1">
+            <button
+              onclick="toggleCollapse('${node.id}')"
+              class="text-[11px] font-medium text-slate-500 hover:text-slate-800 bg-slate-100/80 hover:bg-slate-100 px-2.5 py-0.5 rounded-md transition-colors"
+            >
+              + ${node.children.length} hidden blocker${node.children.length === 1 ? '' : 's'}
+            </button>
+          </div>
+        `;
+      }
+
+      return `
+        <div>
+          <div class="group flex items-start sm:items-center justify-between gap-2 px-2 py-2 rounded-xl border transition-all ${rowBgClass}">
+            <!-- Left side: Caret + Checkbox + Title + Status -->
+            <div class="flex items-start sm:items-center gap-2 min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 pt-0.5 sm:pt-0 shrink-0">
+                ${caretHtml}
+                ${checkboxHtml}
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                ${titleHtml}
+                ${statusBadge}
+                ${depthLabel}
+              </div>
+            </div>
+
+            <!-- Right side: Hover/Touch Actions -->
+            <div class="flex items-center gap-1 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+              <button
+                onclick="openAddBlocker('${node.id}')"
+                title="Add a blocker to this item"
+                class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-800 border border-slate-200 hover:border-amber-200 shadow-2xs transition-colors"
+              >
+                <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                <span>Blocker</span>
+              </button>
+
+              <button
+                onclick="startEditNode('${node.id}')"
+                title="Rename"
+                class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+              >
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+              </button>
+
+              <button
+                onclick="deleteNode('${node.id}')"
+                title="Delete"
+                class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+              >
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+              </button>
+            </div>
+          </div>
+
+          ${inlineBlockerForm}
+          ${childrenHtml}
+        </div>
+      `;
+    }
+
+    /**
+     * ACTIONABLE NOW (FOCUS VIEW) RENDERING
+     */
+    function renderActionableView() {
+      const actionableItems = collectActionableItems(tasks);
+
+      if (actionableItems.length === 0) {
+        return `
+          <div class="bg-white rounded-2xl border border-slate-200 p-10 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"></polyline>
+              </svg>
+            </div>
+            <h3 class="text-sm font-semibold text-slate-900 mb-1">All caught up!</h3>
+            <p class="text-xs text-slate-500 max-w-sm mx-auto">
+              Every task in your workspace is completed. Add a new thing to do above!
+            </p>
+          </div>
+        `;
+      }
+
+      return `
+        <div class="space-y-2.5">
+          ${actionableItems.map(({ node, ancestors }) => {
+            const isAddingBlocker = activeBlockerInputId === node.id;
+
+            // Build parent context breadcrumb (from immediate parent up to root goal)
+            const breadcrumbHtml = ancestors.length > 0
+              ? `
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 mt-1.5">
+                  <span class="font-medium text-slate-400">Unblocks:</span>
+                  ${[...ancestors].reverse().map((anc, idx) => `
+                    ${idx > 0 ? '<span class="text-slate-300">→</span>' : ''}
+                    <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-medium truncate max-w-[220px]" title="${escapeHtml(anc.title)}">
+                      ${escapeHtml(anc.title)}
+                    </span>
+                  `).join('')}
+                </div>
+              `
+              : `
+                <div class="text-[11px] text-slate-400 mt-1">
+                  Top-level task · No blockers
+                </div>
+              `;
+
+            const inlineBlockerForm = isAddingBlocker
+              ? `
+                <div class="mt-3 pt-2.5 border-t border-slate-100 animate-fade-in">
+                  <form onsubmit="submitAddBlocker(event, '${node.id}')" class="flex items-center gap-2 bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5">
+                    <input
+                      id="blocker-input-${node.id}"
+                      type="text"
+                      placeholder="Wait—what's blocking this step?"
+                      onkeydown="if(event.key === 'Escape'){ closeAddBlocker(); }"
+                      class="flex-1 min-w-0 text-xs bg-transparent text-slate-900 placeholder-slate-400 focus:outline-none"
+                      autocomplete="off"
+                    />
+                    <button type="submit" class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-medium">
+                      Add Blocker
+                    </button>
+                    <button type="button" onclick="closeAddBlocker()" class="px-2 py-1 text-slate-500 text-[11px]">
+                      Cancel
+                    </button>
+                  </form>
+                </div>
+              `
+              : '';
+
+            return `
+              <div class="group bg-white rounded-2xl border border-emerald-200/80 hover:border-emerald-300 p-4 shadow-xs transition-all">
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex items-start gap-3 min-w-0 flex-1">
+                    <button
+                      onclick="toggleNodeDone('${node.id}')"
+                      title="Mark complete"
+                      class="check-btn mt-0.5 w-5 h-5 rounded-md border-2 border-emerald-500 bg-white hover:bg-emerald-50 flex items-center justify-center shrink-0 transition-colors"
+                    ></button>
+                    <div class="min-w-0 flex-1">
+                      <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-sm font-semibold text-slate-900">${escapeHtml(node.title)}</span>
+                        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-800">
+                          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                          Ready Now
+                        </span>
+                      </div>
+                      ${breadcrumbHtml}
+                    </div>
+                  </div>
+
+                  <button
+                    onclick="openAddBlocker('${node.id}')"
+                    title="Realized this is blocked by something else?"
+                    class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-50 hover:bg-amber-50 text-slate-600 hover:text-amber-800 border border-slate-200 hover:border-amber-200 transition-colors"
+                  >
+                    <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    <span>Actually blocked</span>
+                  </button>
+                </div>
+                ${inlineBlockerForm}
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    // Initialize application on window load
+    window.onload = function () {
+      loadState();
+      render();
+    };
+  </script>
+</body>
+</html>
